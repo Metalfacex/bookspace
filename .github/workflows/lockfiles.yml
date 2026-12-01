@@ -1,0 +1,41 @@
+name: Lock files
+
+# packages.lock.json-ს ქმნის/ანახლებს, როცა ტოტზე .csproj ან Directory.Build.props იცვლება,
+# და ცვლილებას იმავე ტოტზე აკომიტებს. main-ზე Dependabot-ის PR-ები lock ფაილს თავად ანახლებს.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "**/*.csproj"
+      - "Directory.Build.props"
+      - ".github/workflows/lockfiles.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  lock:
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore and (re)generate packages.lock.json
+        run: dotnet restore BookSpace.sln --force-evaluate -p:RestoreLockedMode=false
+
+      - name: Commit lock files
+        run: |
+          git add -A -- ':(glob)**/packages.lock.json'
+          if git diff --cached --quiet; then
+            echo "packages.lock.json უკვე განახლებულია"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update packages.lock.json"
+          git push
