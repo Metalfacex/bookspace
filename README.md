@@ -8,6 +8,7 @@
 |---|---|
 | Product Backlog (GitHub Projects) | [github.com/users/Metalfacex/projects/5](https://github.com/users/Metalfacex/projects/5) |
 | არქიტექტურა (პრაქტიკული 2) | [docs/architecture.md](docs/architecture.md) |
+| კლიენტ-სერვერის სქემა, განაწილებული რისკები (CAP, timeout, retry, idempotency), .NET ტექნოლოგიები (ლექცია 6) | [architecture.md §8–§11](docs/architecture.md#8-კლიენტ-სერვერის-სქემა-ლექცია-6-სავარჯიშო-a) |
 | ტესტ-სცენარები (პრაქტიკული 3) | [docs/testing/test-scenarios.md](docs/testing/test-scenarios.md) |
 | ტესტირების სტრატეგია (პირამიდა, QA/QC) | [docs/testing/test-strategy.md](docs/testing/test-strategy.md) |
 | API დოკუმენტაცია (Swagger) | გაშვებულ აპლიკაციაში: `/swagger` |
@@ -19,23 +20,30 @@
 
 **საჭიროა:** .NET 8 SDK და MS SQL Server (Visual Studio-ს LocalDB, ან Docker).
 
+რეპოზიტორიაში **არცერთი პაროლი არ ინახება**. არასაიდუმლო პარამეტრები — `appsettings.json`, შაბლონი — [`appsettings.Example.json`](src/BookSpace.Web/appsettings.Example.json), საიდუმლოებები — `dotnet user-secrets` (ლოკალურად) ან გარემოს ცვლადები (სერვერზე).
+
 ```bash
-# ვარიანტი 1 — LocalDB (Windows / Visual Studio): appsettings.Development.json უკვე მზადაა
+# 1. ადმინისტრატორის და მენეჯერის ანგარიშები (ერთხელ; ინახება შენს პროფილში, არა პროექტში)
+cd src/BookSpace.Web
+dotnet user-secrets set "BookSpace:Seed:AdminEmail"      "admin@bookspace.edu.ge"
+dotnet user-secrets set "BookSpace:Seed:AdminPassword"   "<შენი პაროლი>"
+dotnet user-secrets set "BookSpace:Seed:ManagerEmail"    "manager@bookspace.edu.ge"
+dotnet user-secrets set "BookSpace:Seed:ManagerPassword" "<შენი პაროლი>"
+cd ../..
+
+# 2a. LocalDB (Windows / Visual Studio): connection string უკვე appsettings.Development.json-შია (პაროლის გარეშე)
 dotnet run --project src/BookSpace.Web
 
-# ვარიანტი 2 — SQL Server Docker-ში
+# 2b. ან SQL Server Docker-ში
+cp .env.example .env                     # .env-ში ჩაწერე საკუთარი SA პაროლი
 docker compose up -d
-dotnet run --project src/BookSpace.Web --ConnectionStrings:DefaultConnection="Server=localhost,1433;Database=BookSpace;User Id=sa;Password=BookSpace_Dev_2026!;TrustServerCertificate=True"
+dotnet user-secrets --project src/BookSpace.Web set "ConnectionStrings:DefaultConnection" "Server=localhost,1433;Database=BookSpace;User Id=sa;Password=<იგივე პაროლი>;TrustServerCertificate=True"
+dotnet run --project src/BookSpace.Web
 ```
 
-პირველი გაშვებისას ბაზა და საწყისი ოთახები ავტომატურად იქმნება. Development რეჟიმში იქმნება სატესტო ანგარიშები:
+პირველი გაშვებისას ბაზა, საწყისი ოთახები და user-secrets-ში მითითებული ანგარიშები ავტომატურად იქმნება. სტუდენტი თავად რეგისტრირდება `@...edu.ge` ელფოსტით.
 
-| როლი | ელფოსტა | პაროლი |
-|---|---|---|
-| ადმინისტრატორი | `admin@bookspace.edu.ge` | `Admin12345` |
-| მენეჯერი | `manager@bookspace.edu.ge` | `Manager12345` |
-
-სტუდენტი თავად რეგისტრირდება `@...edu.ge` ელფოსტით.
+**დამოკიდებულებები:** პაკეტების ვერსიები ფიქსირებულია `packages.lock.json`-ით (`Directory.Build.props`), განახლებებს Dependabot ყოველ კვირა PR-ით გვთავაზობს (`.github/dependabot.yml`). პაკეტის დამატების შემდეგ: `dotnet restore --force-evaluate`.
 
 ## ტესტები
 
@@ -46,9 +54,9 @@ dotnet test --collect:"XPlat Code Coverage"   # coverage-ით
 
 | დონე | რაოდენობა | სად |
 |---|---:|---|
-| Unit | 85 | `tests/BookSpace.UnitTests` |
+| Unit | 86 | `tests/BookSpace.UnitTests` |
 | Integration (ბაზა) | 14 | `tests/BookSpace.IntegrationTests` |
-| API (HTTP) | 19 | `tests/BookSpace.ApiTests` |
+| API (HTTP) | 20 | `tests/BookSpace.ApiTests` |
 | End-to-End (ბრაუზერი) | 3 | `tests/BookSpace.E2ETests` |
 | დატვირთვა (k6) | 2 სცენარი | `load/rooms-load.js` |
 

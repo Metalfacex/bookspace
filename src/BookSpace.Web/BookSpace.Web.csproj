@@ -7,7 +7,14 @@
     <RootNamespace>BookSpace.Web</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- საიდუმლოებები (პაროლები, connection string) — dotnet user-secrets, არა appsettings -->
+    <UserSecretsId>bookspace-web-3f6c2a1e-8d4b-4c1e-9a7f-5b2d0e6c9a41</UserSecretsId>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- შაბლონი მხოლოდ დეველოპერისთვისაა; publish-ში არ გადადის -->
+    <Content Update="appsettings.Example.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />

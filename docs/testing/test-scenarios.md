@@ -31,3 +31,4 @@
 | TS-20 | CSRF დაცვა | ფორმის POST antiforgery ტოკენის გარეშე | `400`, ანგარიში არ იქმნება | — | `SecurityTests.FormPostWithoutAntiforgeryToken_IsRejected` |
 | TS-21 | სტუდენტის სრული სცენარი ბრაუზერში | რეგისტრაცია → ოთახი → ხვალ → დაჯავშნა → ჩემი ჯავშნები → გაუქმება | ყოველ ნაბიჯზე სწორი შეტყობინება, ბოლოს 0 მომავალი ჯავშანი | — | `UserJourneyTests.Student_RegistersBooksAndCancels` (E2E) |
 | TS-22 | დატვირთვა (NFR-1) | 50 ერთდროული მომხმარებელი, `/Rooms` | 95% ≤ 2 წამი | ✅ | `load/rooms-load.js` → `rooms_list` (k6) |
+| TS-23 | Idempotency: იგივე მოთხოვნის გამეორება (retry timeout-ის შემდეგ) | იგივე სტუდენტი 2-ჯერ: ოთახი 1, ხვალ, 12:00 | ორივეჯერ `201` და **იგივე `id`**; ბაზაში 1 ჩანაწერი | ✅ (განმეორება) | `Book_SameStudentRepeatsSameRequest_IsIdempotent`, `BookingsApiTests.CreateBooking_RepeatedSameRequest_IsIdempotent` |
