@@ -16,8 +16,14 @@ public static class DependencyInjection
     public static IServiceCollection AddBookSpaceInfrastructure(this IServiceCollection services,
         IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection არ არის მითითებული.");
+        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
+                "ConnectionStrings:DefaultConnection არ არის მითითებული. დააყენეთ dotnet user-secrets-ით " +
+                "ან გარემოს ცვლადით ConnectionStrings__DefaultConnection (იხ. appsettings.Example.json).");
+        }
+
         var provider = configuration["Database:Provider"] ?? "SqlServer";
 
         services.AddDbContext<BookSpaceDbContext>(options =>
@@ -28,7 +34,15 @@ public static class DependencyInjection
             }
             else
             {
-                options.UseSqlServer(connectionString);
+                // განაწილებული რისკები (docs/architecture.md, §9): ქსელის დროებითი შეცდომისას
+                // EF Core თავად იმეორებს მოთხოვნას (3-ჯერ, exponential backoff), ხოლო ბრძანება
+                // 15 წამზე მეტხანს არ ელოდება — მომხმარებელს გაჭედილი გვერდის ნაცვლად შეცდომა უბრუნდება.
+                options.UseSqlServer(connectionString, sql =>
+                {
+                    sql.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(5),
+                        errorNumbersToAdd: null);
+                    sql.CommandTimeout(15);
+                });
             }
         });
 

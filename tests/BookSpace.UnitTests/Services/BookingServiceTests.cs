@@ -102,6 +102,21 @@ public class BookingServiceTests
     }
 
     [Fact]
+    public async Task Book_SameStudentRepeatsSameRequest_IsIdempotent()
+    {
+        // Arrange — პირველი მოთხოვნა უკვე შესრულდა (მაგ. პასუხი timeout-ით დაიკარგა და კლიენტი იმეორებს)
+        var first = await _sut.BookAsync(StudentId, _room.Id, Tomorrow, 10);
+
+        // Act
+        var retry = await _sut.BookAsync(StudentId, _room.Id, Tomorrow, 10);
+
+        // Assert — იგივე ჯავშანი, ახალი ჩანაწერი არ შექმნილა
+        Assert.True(retry.IsSuccess);
+        Assert.Equal(first.Value!.Id, retry.Value!.Id);
+        Assert.Single(_bookings.Items);
+    }
+
+    [Fact]
     public async Task Book_ConcurrentRequestWinsAtDatabase_ReturnsConflict()
     {
         // Arrange — წინასწარი შემოწმება გადის, მაგრამ ბაზის unique index უარყოფს

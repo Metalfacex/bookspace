@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    ყველა პროექტისთვის საერთო პარამეტრები (src/ და tests/).
+
+    packages.lock.json — NuGet-ის lock ფაილი: ზუსტად აფიქსირებს ყველა პაკეტის (მათ შორის
+    ტრანზიტიულის) ვერსიას და content hash-ს. ასე ყველა კომპიუტერზე და CI-ში ერთი და იგივე
+    პაკეტები დგება ("ჩემთან მუშაობს" პრობლემის გარეშე), ხოლო შეცვლილ პაკეტს hash-ი იჭერს.
+
+    CI-ში restore მკაცრ (locked) რეჟიმშია: თუ .csproj შეიცვალა და lock ფაილი არ განახლდა,
+    build ჩავარდება. ლოკალურად განახლება: "dotnet restore" ბრძანება force-evaluate პარამეტრით (იხ. README)
+  -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true' And Exists('$(MSBuildProjectDirectory)/packages.lock.json')">true</RestoreLockedMode>
+  </PropertyGroup>
+</Project>

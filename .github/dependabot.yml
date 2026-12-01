@@ -1,0 +1,36 @@
+# Dependabot: ყოველ კვირა ამოწმებს ახალ ვერსიებს და თავად ხსნის Pull Request-ს.
+# PR-ზე CI (.github/workflows/ci.yml) ეშვება — merge მხოლოდ მწვანე ტესტებით.
+version: 2
+updates:
+  # NuGet პაკეტები (.csproj + packages.lock.json)
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      timezone: "Asia/Tbilisi"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "nuget"]
+    commit-message:
+      prefix: "deps"
+    groups:
+      # Microsoft-ის პაკეტები (EF Core, ASP.NET Core) ერთად განახლდეს — ვერსიები ერთმანეთს უნდა ემთხვეოდეს
+      microsoft:
+        patterns: ["Microsoft.*", "System.*"]
+      test-tools:
+        patterns: ["xunit*", "coverlet*", "Microsoft.NET.Test.Sdk", "Microsoft.Playwright"]
+    ignore:
+      # .NET 8 (LTS) — major ვერსიაზე (9, 10) გადასვლა ხელით, ცალკე ამოცანად
+      - dependency-name: "Microsoft.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
+
+  # GitHub Actions (actions/checkout, setup-dotnet და ა.შ.)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    labels: ["dependencies", "ci"]
+    commit-message:
+      prefix: "ci"

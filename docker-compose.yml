@@ -1,10 +1,12 @@
-# ლოკალური MS SQL Server დეველოპმენტისთვის:  docker compose up -d
+# ლოკალური MS SQL Server დეველოპმენტისთვის:
+#   1) cp .env.example .env   და .env-ში ჩაწერეთ საკუთარი პაროლი (.env არ იტვირთება GitHub-ზე)
+#   2) docker compose up -d
 services:
   mssql:
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
       ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: "BookSpace_Dev_2026!"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD არ არის მითითებული .env ფაილში}"
     ports:
       - "1433:1433"
     volumes:

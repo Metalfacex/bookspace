@@ -213,3 +213,185 @@ erDiagram
 | 3 | **სქემის ცვლილება** — `EnsureCreated` არ აკეთებს მიგრაციას | ახალი სვეტი არსებულ ბაზაში არ დაემატება | MVP-ში მისაღებია; პროდაქშენამდე გადასვლა EF Core Migrations-ზე (`dotnet ef migrations add Initial`) |
 | 4 | **ელფოსტის მიწოდება (US-10)** — SMTP მიუწვდომელია | შეხსენება არ მივა | `ReminderSentAt` იწერება მხოლოდ წარმატებული გაგზავნის შემდეგ, ასე რომ შემდეგ ციკლში თავიდან სცდის; შეცდომა ილოგება და სერვისი არ ჩერდება |
 | 5 | **API-ს ბოროტად გამოყენება** — ბოტი ან შეცდომით დაწერილი კლიენტი ასობით მოთხოვნას აგზავნის | სერვერის გადატვირთვა, სხვა სტუდენტებისთვის შენელება | Rate limiting (60 მოთხოვნა/წთ მომხმარებელზე, შემდეგ `429`); დაფარულია API-ტესტით `FourthRequestInWindow_Returns429` |
+
+## 8. კლიენტ-სერვერის სქემა (ლექცია 6, სავარჯიშო A)
+
+სქემა აჩვენებს BookSpace-ს **პროდაქშენში**, ორ ინსტანციაზე. ისარზე წერია პროტოკოლი და კომუნიკაციის ტიპი: **sync** (კლიენტი პასუხს ელოდება) ან **async** (გამგზავნი არ ელოდება, შედეგი მოგვიანებით მოდის).
+
+```mermaid
+flowchart LR
+    subgraph Clients["კლიენტები"]
+        BR["ბრაუზერი<br/>Razor გვერდები (SSR)"]
+        MOB["მობილური / სხვა კლიენტი<br/>REST API v1"]
+    end
+
+    LB["Load Balancer<br/>(Azure App Service front end / Nginx)<br/>TLS termination · health check"]
+
+    subgraph App["BookSpace.Web × 2 ინსტანცია (stateless)"]
+        A1["ინსტანცია 1<br/>MVC + API /api/v1"]
+        A2["ინსტანცია 2<br/>MVC + API /api/v1"]
+        BG["ReminderBackgroundService<br/>(მხოლოდ 1 ინსტანციაზე)"]
+    end
+
+    CACHE[("Cache<br/>IMemoryCache → Redis<br/>ოთახების სია")]
+    DB[("MS SQL Server<br/>Users · Rooms · Bookings")]
+    SMTP["გარე სერვისი:<br/>SMTP (ელფოსტა)"]
+
+    BR -->|"HTTPS (HTTP/1.1, HTML) · sync"| LB
+    MOB -->|"HTTPS (JSON) · sync"| LB
+    LB -->|"HTTP · sync · round-robin"| A1
+    LB -->|"HTTP · sync · round-robin"| A2
+    A1 -->|"TDS/TCP 1433 · sync · timeout 15 წმ, 3 retry"| DB
+    A2 -->|"TDS/TCP 1433 · sync · timeout 15 წმ, 3 retry"| DB
+    A1 -.->|"RESP/TCP 6379 · sync (cache-aside)"| CACHE
+    A2 -.->|"RESP/TCP 6379 · sync (cache-aside)"| CACHE
+    BG -->|"TDS · sync (ყოველ 5 წთ)"| DB
+    BG -->|"SMTP/TLS 587 · async ჯავშნის მიმართ"| SMTP
+```
+
+| ისარი | პროტოკოლი | sync / async | რატომ |
+|---|---|---|---|
+| ბრაუზერი → Load Balancer | HTTPS (HTML ფორმები, cookie) | **sync** | სტუდენტი ელოდება გვერდს — „დაჯავშნა“ უნდა დაადასტუროს მაშინვე |
+| მობილური → Load Balancer | HTTPS + JSON (`/api/v1`) | **sync** | REST: მოთხოვნა → პასუხი (`201`, `409`…) |
+| Load Balancer → ინსტანციები | HTTP (შიდა ქსელი) | **sync** | round-robin; health check `GET /` ჩავარდნილ ინსტანციას აშორებს |
+| ინსტანცია → MS SQL Server | TDS (SQL Server-ის პროტოკოლი), TCP 1433 | **sync** | ჯავშნის შენახვა ტრანზაქციულია — პასუხი ბაზის დადასტურების შემდეგ |
+| ინსტანცია → Cache | RESP (Redis), TCP 6379 | **sync**, cache-aside | ოთახების სია იშვიათად იცვლება; ჯერ ქეში, მერე ბაზა |
+| ReminderService → SMTP | SMTP + TLS, 587 | **async** ჯავშნის მიმართ | წერილი იგზავნება ფონურად; SMTP-ის გათიშვა დაჯავშნას არ აჩერებს |
+
+**ამჟამად რეალიზებული vs. დაგეგმილი:**
+
+| კომპონენტი | ახლა (MVP) | მასშტაბირებისას |
+|---|---|---|
+| Load Balancer | 1 ინსტანცია, LB არ არის საჭირო | Azure App Service scale-out (2+) ან Nginx |
+| სესია | cookie-ში (stateless სერვერი) | იგივე + **საერთო Data Protection keys** (ბაზაში ან Blob-ში), რომ ერთ ინსტანციაზე შექმნილი cookie მეორემაც წაიკითხოს |
+| Cache | არ არის (200 ოთახი, p95 = 10 ms — არ გვჭირდება) | `IMemoryCache` → 2+ ინსტანციაზე Redis (`IDistributedCache`), TTL 5 წთ, ოთახის შეცვლისას წაშლა |
+| ფონური სერვისი | იმავე პროცესში (`BackgroundService`) | მხოლოდ ერთ ინსტანციაზე (`BookSpace:Reminders:Enabled=false` დანარჩენებზე) ან ცალკე Worker |
+| Rate limiting | ინსტანციის მეხსიერებაში | Redis-ზე ან LB-ზე, რომ ლიმიტი ყველა ინსტანციაზე ერთი იყოს |
+
+## 9. განაწილებული რისკები (ლექცია 6, სავარჯიშო B)
+
+### CAP — რას ვირჩევთ
+
+ქსელის გაყოფისას (Partition) სისტემა ირჩევს ან **C**-ს (Consistency — ყველა ერთსა და იმავე მონაცემს ხედავს, ან შეცდომას იღებს) ან **A**-ს (Availability — ყოველთვის პასუხობს, შეიძლება მოძველებულით).
+
+| ოპერაცია | არჩევანი | რატომ |
+|---|---|---|
+| **ჯავშნის შექმნა** (`POST /api/v1/bookings`, „დაჯავშნა“ ღილაკი) | **CP** | ორმაგი ჯავშანი (ორი ჯგუფი ერთ ოთახში) უარესია, ვიდრე „სცადეთ მოგვიანებით“. ბაზა მიუწვდომელია → უარი, არა „შენახულია“ |
+| **შეხსენების გაგზავნა** (US-10) | **AP** | ჯობს წერილი რამდენიმე წუთით დააგვიანდეს (ან იშვიათად ორჯერ მოვიდეს), ვიდრე საერთოდ არ მოვიდეს |
+| ოთახების სიის ნახვა | **AP** | 5 წუთით მოძველებული სია (ქეშიდან) მისაღებია; რეალური შემოწმება დაჯავშნისას ხდება (CP) |
+
+### კრიტიკული ოპერაცია 1: ჯავშნის შექმნა
+
+**რა მოხდება გათიშვისას:**
+
+| სცენარი | შედეგი |
+|---|---|
+| ბაზა მიუწვდომელია 1–2 წამით (ქსელის „blip“) | EF Core თავად იმეორებს (retry) — მომხმარებელი ვერაფერს ამჩნევს |
+| ბაზა მიუწვდომელია ხანგრძლივად | 3 მცდელობის შემდეგ შეცდომის გვერდი; **არაფერი ინახება** (CP), სტუდენტი მოგვიანებით ცდის |
+| ბაზამ ჩაწერა, მაგრამ პასუხი გზაში დაიკარგა (timeout) | კლიენტი იმეორებს → **idempotency**: ბრუნდება იგივე ჯავშანი, მეორე არ იქმნება |
+| ორი სტუდენტი ერთსა და იმავე წამს | ბაზის filtered unique index — ერთი იღებს `201`-ს, მეორე `409 Conflict`-ს |
+| ერთი ინსტანცია ჩავარდა | Load Balancer health check-ით აშორებს; cookie stateless-ია, სტუდენტი მეორე ინსტანციაზე გრძელდება |
+
+**Timeout / Retry / Idempotency — რა არის კოდში:**
+
+| მექანიზმი | სად | მნიშვნელობა |
+|---|---|---|
+| **Timeout** | `DependencyInjection.cs` → `sql.CommandTimeout(15)` | SQL ბრძანება 15 წამზე მეტს არ ელოდება — გაჭედილი გვერდის ნაცვლად შეცდომა |
+| **Retry** | `DependencyInjection.cs` → `sql.EnableRetryOnFailure(3, 5 წმ)` | მხოლოდ **დროებით** (transient) შეცდომებზე (deadlock, კავშირის გაწყვეტა, Azure throttling), exponential backoff-ით. ბიზნეს-შეცდომას (`409`) არ იმეორებს |
+| **Idempotency** | `BookingService.SameRequestOrConflict` | გასაღები = (ოთახი, თარიღი, საათი, სტუდენტი). იგივე სტუდენტის განმეორებითი მოთხოვნა აბრუნებს **არსებულ** ჯავშანს (იგივე `id`) |
+| **ბოლო დაცვა** | filtered unique index `UX_Bookings_ActiveSlot` (`RoomId, Date, StartHour`, `WHERE Status = Active`) | ორი პარალელური INSERT-დან მხოლოდ ერთი გადის — retry-ც კი ვერ შექმნის დუბლიკატს |
+
+ტესტები: `BookingServiceTests.Book_SameStudentRepeatsSameRequest_IsIdempotent` (unit), `BookingsApiTests.CreateBooking_RepeatedSameRequest_IsIdempotent` (API), `BookingPersistenceTests.ConcurrentRequests_ForSameSlot_CreateAtMostOneBooking` (რეალური SQL Server).
+
+> Retry-ს და idempotency-ს ერთად სჭირდება ერთმანეთი: retry idempotency-ის გარეშე ქმნის დუბლიკატებს, idempotency retry-ის გარეშე — უბრალოდ შეცდომას აბრუნებს.
+
+### კრიტიკული ოპერაცია 2: შეხსენების გაგზავნა (US-10)
+
+**რა მოხდება გათიშვისას:**
+
+| სცენარი | შედეგი |
+|---|---|
+| SMTP მიუწვდომელია | `ReminderSentAt` **არ** იწერება → 5 წუთში შემდეგი ციკლი თავიდან ცდის. დაჯავშნა და საიტი მუშაობს (async) |
+| ბაზა მიუწვდომელია | ციკლი ლოგავს შეცდომას და აგრძელებს; შემდეგ ციკლში ცდის |
+| წერილი გაიგზავნა, მაგრამ `ReminderSentAt`-ის ჩაწერამდე პროცესი გაითიშა | შემდეგ ციკლში წერილი **მეორედ** მიდის — at-least-once მიწოდება (AP-ის ფასი) |
+| 2 ინსტანცია, ორივეზე ჩართული სერვისი | ორივე გაგზავნის → ამიტომ სერვისი მხოლოდ ერთ ინსტანციაზეა ჩართული (`BookSpace:Reminders:Enabled`) |
+
+| მექანიზმი | მნიშვნელობა |
+|---|---|
+| **Timeout** | ციკლი `CancellationToken`-ით ჩერდება აპლიკაციის გაჩერებისას; რეალური SMTP კლიენტისთვის (MVP-ში `LoggingEmailSender`) — დაგეგმილი timeout 10 წმ, რომ ერთმა გაჭედილმა წერილმა მთელი ციკლი არ შეაჩეროს |
+| **Retry** | ყოველ 5 წუთში (`PeriodicTimer`) — გაუგზავნელი შეხსენებები ავტომატურად მეორდება, სანამ ჯავშნის დრო არ დადგება |
+| **Idempotency** | `ReminderSentAt` ველი: გაგზავნილი შეხსენება აღარ მეორდება. გაუმჯობესება — ატომური „დაკავება“: `UPDATE … SET ReminderSentAt = now WHERE Id = @id AND ReminderSentAt IS NULL` გაგზავნამდე, რომ ორმა ინსტანციამ ერთი და იგივე ვერ აიღოს |
+
+## 10. .NET ტექნოლოგიების არჩევანი (ლექცია 6, სავარჯიშო C)
+
+შეფასება ხუთი კრიტერიუმით, 1–5 ქულა (5 = საუკეთესო BookSpace-ისთვის):
+
+1. **დეველოპმენტის სიჩქარე** — რამდენად სწრაფად იწერება ფორმები, ვალიდაცია, CRUD
+2. **წარმადობა** — სიჩქარე NFR-1/NFR-2-ის ფარგლებში (100 მომხმარებელი, p95 ≤ 2 წმ)
+3. **ტესტირებადობა** — რამდენად მარტივად იწერება unit / integration / API ტესტები
+4. **სწავლის მრუდი / გუნდის გამოცდილება** — 1 დეველოპერი, 1 სემესტრი
+5. **პროექტთან შესაბამისობა** — SSR გვერდები + REST API, მარტივი მონაცემები
+
+### Minimal API თუ MVC (Controllers)
+
+| კრიტერიუმი | Minimal API | **MVC (Controllers)** |
+|---|:-:|:-:|
+| დეველოპმენტის სიჩქარე | 4 | **5** — Razor Views, Model Binding, `[ValidateAntiForgeryToken]`, ViewModel-ის ვალიდაცია ერთ ადგილზე |
+| წარმადობა | **5** — ოდნავ ნაკლები overhead | 4 — სხვაობა მილიწამებია, NFR-ისთვის უმნიშვნელო (p95 = 10 ms) |
+| ტესტირებადობა | 4 | **5** — `WebApplicationFactory` ორივეს ერთნაირად ტესტავს; კონტროლერი ცალკეც ტესტდება |
+| სწავლის მრუდი | 5 | **5** — კურსის მასალა და ASP.NET-ის სტანდარტი |
+| შესაბამისობა | 2 — HTML გვერდებს ვერ აგენერირებს | **5** — ერთი ფრეიმვორკი Razor გვერდებისთვისაც და `/api/v1`-ისთვისაც |
+| **ჯამი** | 20 | **24** |
+
+**არჩევანი: MVC.** BookSpace-ის უმეტესობა HTML გვერდებია; API კონტროლერები (`[ApiController]`) იმავე ფილტრებს, ავტორიზაციას და Swagger-ის ატრიბუტებს იყენებს. Minimal API გამართლებული იქნებოდა მხოლოდ API-ზე ორიენტირებული მიკროსერვისისთვის.
+
+### EF Core თუ Dapper
+
+| კრიტერიუმი | **EF Core 8** | Dapper |
+|---|:-:|:-:|
+| დეველოპმენტის სიჩქარე | **5** — LINQ, ავტომატური სქემა (`EnsureCreated`), change tracking | 3 — ყველა SQL ხელით |
+| წარმადობა | 4 — ჩვენს მოცულობაზე საკმარისი; `AsNoTracking` წაკითხვისას | **5** — თითქმის „სუფთა“ ADO.NET |
+| ტესტირებადობა | **5** — provider-ის შეცვლა: SQL Server (CI) ↔ SQLite (ლოკალურად), ერთი კოდი | 3 — SQL dialect-ზე დამოკიდებული |
+| სწავლის მრუდი | 4 | 4 |
+| შესაბამისობა | **5** — unique index, retry (`EnableRetryOnFailure`), timeout კონფიგურაციით | 3 — retry/timeout ხელით (Polly) |
+| **ჯამი** | **23** | 18 |
+
+**არჩევანი: EF Core.** Dapper ღირს მძიმე, ბევრი JOIN-იანი ანგარიშებისთვის — მომავალში შეიძლება სტატისტიკის (`StatisticsService`) ერთი მოთხოვნა Dapper-ით გადაიწეროს, `IBookingRepository` ინტერფეისი ამას საშუალებას იძლევა (Repository pattern).
+
+### Blazor (რომელი რეჟიმი) თუ JS Frontend თუ Razor MVC
+
+| კრიტერიუმი | **Razor MVC (SSR)** | Blazor Static SSR | Blazor Interactive Server | Blazor WebAssembly | React/Vue (JS SPA) |
+|---|:-:|:-:|:-:|:-:|:-:|
+| დეველოპმენტის სიჩქარე | **5** | 4 | 4 | 3 | 2 — ორი პროექტი, ორი ენა |
+| წარმადობა | **5** — მზა HTML, JS არ იტვირთება | 5 | 3 — SignalR კავშირი თითო მომხმარებელზე | 3 — პირველი ჩატვირთვა ~2–5 MB | 4 |
+| ტესტირებადობა | **5** — HTTP + Playwright | 4 | 3 — bUnit / circuit | 4 | 4 |
+| სწავლის მრუდი | **5** | 4 | 4 | 3 | 2 |
+| შესაბამისობა | **5** — ფორმები, PRG, antiforgery; ინტერაქტივი თითქმის არ გვჭირდება | 4 | 3 — LB-ზე sticky sessions სჭირდება | 2 | 2 |
+| **ჯამი** | **25** | 21 | 17 | 15 | 14 |
+
+**არჩევანი: Razor MVC, სერვერზე რენდერინგი (SSR), JavaScript-ის გარეშე.** თუ მომავალში ინტერაქტიული განრიგი (drag & drop) დაგვჭირდება, საუკეთესო გზაა **Blazor Static SSR + Interactive Server მხოლოდ იმ ერთ კომპონენტზე** — დანარჩენი გვერდები უცვლელად SSR რჩება.
+
+### რენდერინგი გვერდების მიხედვით
+
+| გვერდი | მისამართი | რენდერინგი | რატომ |
+|---|---|---|---|
+| მთავარი | `/` | SSR | სტატიკური შინაარსი, სწრაფი პირველი ჩატვირთვა |
+| ოთახების სია + ფილტრი | `/Rooms` | SSR, ფილტრი `GET` ფორმით (`?q=&size=`) | ბმული გაზიარებადია, მუშაობს JS-ის გარეშე; ქეშირებადია |
+| ოთახის განრიგი, დაჯავშნა | `/Rooms/Details/{id}?date=` | SSR + `POST` ფორმა → **Post/Redirect/Get** | თავისუფალი სლოტები ყოველთვის ახალია (CP) |
+| შესვლა / რეგისტრაცია | `/Account/Login`, `/Account/Register` | SSR, antiforgery token | უსაფრთხოება: CSRF დაცვა, პაროლი JS-ში არ მუშავდება |
+| ჩემი ჯავშნები | `/Bookings/My` | SSR (ავტორიზებული) | პირადი მონაცემები — არ იქეშება |
+| ოთახის დამატება/რედაქტირება | `/Rooms/Create`, `/Rooms/Edit/{id}` | SSR, Admin როლი | მარტივი CRUD ფორმა |
+| სტატისტიკა | `/Statistics` | SSR (ცხრილები + CSS ზოლები) | Manager როლი, ანგარიში — ინტერაქტივი არ სჭირდება |
+| API დოკუმენტაცია | `/swagger` | **Client-side** (Swagger UI, JS) | ერთადერთი JS გვერდი — მზა ინსტრუმენტი დეველოპერებისთვის |
+| REST API | `/api/v1/*` | JSON (რენდერინგი კლიენტზე) | მობილური / სხვა კლიენტებისთვის |
+
+## 11. კონფიგურაცია, საიდუმლოებები და დამოკიდებულებები
+
+| თემა | როგორ არის გაკეთებული |
+|---|---|
+| **.csproj** | 7 პროექტი (`src/` 3, `tests/` 4), ყველა `net8.0`, `Nullable` ჩართული; საერთო პარამეტრები — `Directory.Build.props` |
+| **packages.lock.json** | `RestorePackagesWithLockFile=true` (`Directory.Build.props`): ყველა პაკეტის, მათ შორის ტრანზიტიულის, ზუსტი ვერსია და hash. CI-ში restore **locked mode**-შია — შეუსაბამო lock ფაილი build-ს აჩერებს. Lock ფაილებს `.github/workflows/lockfiles.yml` ქმნის/ანახლებს |
+| **appsettings-ის შაბლონი** | `appsettings.json` — მხოლოდ არასაიდუმლო პარამეტრები (connection string ცარიელია). `appsettings.Example.json` — შაბლონი, რა უნდა შეივსოს. `appsettings.Development.json` — LocalDB (Windows ავთენტიფიკაცია, პაროლის გარეშე) |
+| **საიდუმლოებები** | ლოკალურად — `dotnet user-secrets` (`UserSecretsId` `BookSpace.Web.csproj`-ში, ინახება პროფილში, არა რეპოზიტორიაში); სერვერზე — გარემოს ცვლადები (`ConnectionStrings__DefaultConnection`); Docker-ისთვის — `.env` (შაბლონი `.env.example`). ცარიელი connection string-ით აპლიკაცია მაშინვე ჩერდება გასაგები შეტყობინებით (fail fast) |
+| **.gitignore** | `dotnet new gitignore` (სტანდარტული .NET შაბლონი: `bin/`, `obj/`, `.vs/`, `*.user`, `.env`…) + პროექტის წესები (`appsettings.Local.json`, `*.db`, `TestResults/`) |
+| **Dependabot** | `.github/dependabot.yml`: NuGet — ყოველ ორშაბათს, Microsoft-ის პაკეტები ერთ PR-ში (`groups`), major ვერსია (.NET 9/10) — ხელით; GitHub Actions — თვეში ერთხელ. ყოველ PR-ზე CI ეშვება |

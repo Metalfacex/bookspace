@@ -54,9 +54,10 @@ public class BookingService
         }
 
         var roomBookings = await _bookings.GetActiveForRoomAsync(roomId, date, ct);
-        if (roomBookings.Any(b => b.StartHour == startHour))
+        var existing = roomBookings.FirstOrDefault(b => b.StartHour == startHour);
+        if (existing is not null)
         {
-            return Result<Booking>.Fail(ErrorCode.Conflict, "ეს დრო უკვე დაკავებულია.");
+            return SameRequestOrConflict(existing, userId, room);
         }
 
         var userBookings = await _bookings.GetForUserAsync(userId, ct);
@@ -84,11 +85,32 @@ public class BookingService
         // ბოლო დაცვა ერთდროული მოთხოვნებისგან — ბაზის unique index.
         if (!await _bookings.TryAddAsync(booking, ct))
         {
-            return Result<Booking>.Fail(ErrorCode.Conflict, "ეს დრო უკვე დაკავებულია.");
+            // შეიძლება სლოტი ჩვენივე წინა მცდელობამ დაიკავა (retry timeout-ის შემდეგ, როცა INSERT უკვე შესრულდა).
+            var winner = (await _bookings.GetActiveForRoomAsync(roomId, date, ct))
+                .FirstOrDefault(b => b.StartHour == startHour);
+            return winner is null
+                ? Result<Booking>.Fail(ErrorCode.Conflict, "ეს დრო უკვე დაკავებულია.")
+                : SameRequestOrConflict(winner, userId, room);
         }
 
         booking.Room ??= room;
         return Result<Booking>.Ok(booking);
+    }
+
+    /// <summary>
+    /// Idempotency: დაჯავშნის გასაღები არის (ოთახი, თარიღი, საათი, სტუდენტი).
+    /// თუ იგივე სტუდენტი იგივე მოთხოვნას იმეორებს (retry, ორჯერ დაჭერა) — ვაბრუნებთ არსებულ ჯავშანს
+    /// და ახალი არ იქმნება. სხვისი ჯავშანი — 409 Conflict.
+    /// </summary>
+    private static Result<Booking> SameRequestOrConflict(Booking existing, int userId, Room room)
+    {
+        if (existing.UserId != userId)
+        {
+            return Result<Booking>.Fail(ErrorCode.Conflict, "ეს დრო უკვე დაკავებულია.");
+        }
+
+        existing.Room ??= room;
+        return Result<Booking>.Ok(existing);
     }
 
     public async Task<MyBookings> GetMyBookingsAsync(int userId, CancellationToken ct = default)

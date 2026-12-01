@@ -86,6 +86,21 @@ public class BookingsApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CreateBooking_RepeatedSameRequest_IsIdempotent()
+    {
+        // Arrange — კლიენტმა პასუხი ვერ მიიღო (timeout) და იგივე მოთხოვნას იმეორებს
+        var first = await (await BookAsync(_student, 12)).Content.ReadFromJsonAsync<BookingJson>();
+
+        // Act
+        var retry = await BookAsync(_student, 12);
+        var second = await retry.Content.ReadFromJsonAsync<BookingJson>();
+
+        // Assert — იგივე ჯავშანი (იგივე id), მეორე ჩანაწერი არ შექმნილა
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+        Assert.Equal(first!.Id, second!.Id);
+    }
+
+    [Fact]
     public async Task FourthBookingSameDay_Returns422()
     {
         // Arrange
