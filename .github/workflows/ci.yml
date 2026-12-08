@@ -53,6 +53,16 @@ jobs:
       - name: Build
         run: dotnet build BookSpace.sln --no-restore -c Release
 
+      - name: Vulnerable packages (supply chain, ლექცია 6)
+        run: |
+          dotnet list BookSpace.sln package --vulnerable --include-transitive | tee vulnerable.txt
+          {
+            echo "### NuGet: მოწყვლადი პაკეტები"
+            echo '```'
+            cat vulnerable.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Wait for SQL Server
         run: |
           for i in $(seq 1 30); do
