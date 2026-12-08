@@ -144,12 +144,14 @@ public class BookingService
             return Result.Fail(ErrorCode.Forbidden, "სხვისი ჯავშნის გაუქმება არ შეიძლება.");
         }
 
-        if (!booking.IsActive)
+        // მდგომარეობის დიაგრამა (docs/diagrams/state-booking.md): Cancel დაშვებულია მხოლოდ Active / Reminded-დან.
+        var state = BookingLifecycle.StateOf(booking, _clock.Now);
+        if (state == BookingState.Cancelled)
         {
             return Result.Fail(ErrorCode.Conflict, "ჯავშანი უკვე გაუქმებულია.");
         }
 
-        if (booking.StartsAt <= _clock.Now)
+        if (!BookingLifecycle.CanApply(state, BookingEvent.Cancel))
         {
             return Result.Fail(ErrorCode.Validation, "დაწყებული ან წარსული ჯავშნის გაუქმება შეუძლებელია.");
         }

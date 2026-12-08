@@ -9,6 +9,7 @@
 | Product Backlog (GitHub Projects) | [github.com/users/Metalfacex/projects/5](https://github.com/users/Metalfacex/projects/5) |
 | არქიტექტურა (პრაქტიკული 2) | [docs/architecture.md](docs/architecture.md) |
 | კლიენტ-სერვერის სქემა, განაწილებული რისკები (CAP, timeout, retry, idempotency), .NET ტექნოლოგიები (ლექცია 6) | [architecture.md §8–§11](docs/architecture.md#8-კლიენტ-სერვერის-სქემა-ლექცია-6-სავარჯიშო-a) |
+| UML დიაგრამები (ლექცია 7, პრაქტიკული 5): კლასების, ობიექტის, Sequence, აქტიურობის, მდგომარეობის | [docs/diagrams](docs/diagrams/README.md) |
 | ტესტ-სცენარები (პრაქტიკული 3) | [docs/testing/test-scenarios.md](docs/testing/test-scenarios.md) |
 | ტესტირების სტრატეგია (პირამიდა, QA/QC) | [docs/testing/test-strategy.md](docs/testing/test-strategy.md) |
 | API დოკუმენტაცია (Swagger) | გაშვებულ აპლიკაციაში: `/swagger` |
@@ -54,7 +55,7 @@ dotnet test --collect:"XPlat Code Coverage"   # coverage-ით
 
 | დონე | რაოდენობა | სად |
 |---|---:|---|
-| Unit | 86 | `tests/BookSpace.UnitTests` |
+| Unit | 108 | `tests/BookSpace.UnitTests` |
 | Integration (ბაზა) | 14 | `tests/BookSpace.IntegrationTests` |
 | API (HTTP) | 20 | `tests/BookSpace.ApiTests` |
 | End-to-End (ბრაუზერი) | 3 | `tests/BookSpace.E2ETests` |
@@ -74,6 +75,102 @@ dotnet test tests/BookSpace.E2ETests              # მეორე ფანჯ
 ```
 
 დეტალები: [docs/testing/test-strategy.md](docs/testing/test-strategy.md).
+
+## დომენის მოდელი (კლასების დიაგრამა)
+
+დაჯავშნის მოდულის ძირითადი კლასები. დანარჩენი დიაგრამები (ობიექტის, Sequence, აქტიურობის, მდგომარეობის) — [docs/diagrams](docs/diagrams/README.md).
+
+```mermaid
+classDiagram
+    direction LR
+
+    class User {
+        +int Id
+        +string Email
+        +string PasswordHash
+        +UserRole Role
+        +DateTime CreatedAt
+    }
+
+    class Room {
+        +int Id
+        +string Name
+        +string Location
+        +int Capacity
+        +bool IsActive
+    }
+
+    class Booking {
+        +int Id
+        +DateOnly Date
+        +int StartHour
+        +BookingStatus Status
+        +DateTime CreatedAt
+        +DateTime? ReminderSentAt
+        +StartsAt() DateTime
+        +EndsAt() DateTime
+        +IsActive() bool
+    }
+
+    class BookingsController {
+        +Create(roomId, date, startHour) IActionResult
+        +My() IActionResult
+        +Cancel(id) IActionResult
+    }
+
+    class BookingService {
+        -IBookingRepository _bookings
+        -IRoomRepository _rooms
+        -DailyLimitPolicy _dailyLimit
+        +BookAsync(userId, roomId, date, startHour) Result~Booking~
+        +GetMyBookingsAsync(userId) MyBookings
+        +CancelAsync(userId, bookingId) Result
+    }
+
+    class IBookingRepository {
+        <<interface>>
+        +GetByIdAsync(id) Booking
+        +GetActiveForRoomAsync(roomId, date) IReadOnlyList~Booking~
+        +GetForUserAsync(userId) IReadOnlyList~Booking~
+        +TryAddAsync(booking) bool
+        +UpdateAsync(booking)
+    }
+
+    class IRoomRepository {
+        <<interface>>
+        +GetByIdAsync(id) Room
+        +GetAllAsync(includeInactive) IReadOnlyList~Room~
+    }
+
+    class DailyLimitPolicy {
+        +int MaxPerDay
+        +RemainingFor(userBookings, date) int
+        +CanBook(userBookings, date) bool
+    }
+
+    class Result {
+        +bool IsSuccess
+        +ErrorCode Error
+        +string Message
+        +Ok()$ Result
+        +Fail(error, message)$ Result
+    }
+
+    class ResultT["Result&lt;T&gt;"] {
+        +T Value
+        +Ok(value)$ Result~T~
+    }
+
+    Result <|-- ResultT : განზოგადება (is-a)
+    Room "1" o-- "0..*" Booking : აგრეგაცია — განრიგი
+    Booking "0..*" --> "1" User : ეკუთვნის
+    BookingService "1" *-- "1" DailyLimitPolicy : კომპოზიცია
+    BookingService "1" --> "1" IBookingRepository
+    BookingService "1" --> "1" IRoomRepository
+    BookingsController "1" --> "1" BookingService
+    BookingService ..> ResultT : «returns»
+    IBookingRepository ..> Booking : «uses»
+```
 
 ## პროექტის სტრუქტურა
 
