@@ -9,13 +9,13 @@ flowchart TB
     E2E["E2E · 3 სცენარი · Playwright, ბრაუზერში · წუთები"]
     API["API (HTTP) · 20 ტესტი · WebApplicationFactory · წამები"]
     INT["Integration · 14 ტესტი · რეალური MS SQL Server · წამები"]
-    UNIT["Unit · 86 ტესტი · ფეიკ-რეპოზიტორიები · მილიწამები"]
+    UNIT["Unit · 108 ტესტი · ფეიკ-რეპოზიტორიები · მილიწამები"]
     E2E --- API --- INT --- UNIT
 ```
 
 | დონე | პროექტი | რაოდენობა | რას ამოწმებს | დამოკიდებულებები | სიჩქარე |
 |---|---|---:|---|---|---|
-| Unit | `tests/BookSpace.UnitTests` | 86 | ერთ კლასს / ფუნქციას (წესები, ვალიდაცია, სერვისები) | ფეიკები (`InMemory…Repository`, `FakeClock`) | მილიწამები |
+| Unit | `tests/BookSpace.UnitTests` | 108 | ერთ კლასს / ფუნქციას (წესები, ვალიდაცია, სერვისები) | ფეიკები (`InMemory…Repository`, `FakeClock`) | მილიწამები |
 | Integration | `tests/BookSpace.IntegrationTests` | 14 | სერვისი + EF Core + **რეალური ბაზა** (unique index, ერთდროული დაჯავშნა, seed) | MS SQL Server 2022 კონტეინერი (ლოკალურად SQLite) | წამები |
 | API (HTTP) | `tests/BookSpace.ApiTests` | 20 | მთელი აპლიკაცია HTTP-ით: routing, ავტორიზაცია, CSRF, სტატუს-კოდები, rate limiting, Swagger | TestServer + რეალური ბაზა | წამები |
 | End-to-End | `tests/BookSpace.E2ETests` | 3 | მომხმარებლის სრული სცენარი ბრაუზერში (ძებნა → დაჯავშნა → გაუქმება) | გაშვებული აპლიკაცია + Chromium | წუთები |
@@ -44,7 +44,7 @@ flowchart TB
 
 | | BookSpace-ში |
 |---|---|
-| **F**ast | 86 unit-ტესტი 1 წამზე ნაკლებში — ბაზისა და ქსელის გარეშე |
+| **F**ast | 108 unit-ტესტი 1 წამზე ნაკლებში — ბაზისა და ქსელის გარეშე |
 | **I**ndependent | ყოველ ტესტს ახალი ფეიკები და ახალი ბაზა აქვს; რიგითობას მნიშვნელობა არ აქვს |
 | **R**epeatable | „ახლა“ ფიქსირებულია (`FakeClock`, `FixedClock` = 2026-11-10 10:30) — შედეგი არ არის დამოკიდებული რეალურ დროზე |
 | **S**elf-validating | ყოველი ტესტი `Assert`-ით თავად ამბობს pass / fail |

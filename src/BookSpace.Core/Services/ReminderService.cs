@@ -1,4 +1,5 @@
 using BookSpace.Core.Abstractions;
+using BookSpace.Core.Domain;
 using BookSpace.Core.Rules;
 
 namespace BookSpace.Core.Services;
@@ -31,7 +32,8 @@ public class ReminderService
 
         var candidates = await _bookings.GetActiveInRangeAsync(today, DateOnly.FromDateTime(windowEnd), ct);
         var due = candidates
-            .Where(b => b.IsActive && b.ReminderSentAt is null && b.StartsAt > now && b.StartsAt <= windowEnd)
+            // SendReminder დაშვებულია მხოლოდ Active მდგომარეობიდან (docs/diagrams/state-booking.md)
+            .Where(b => BookingLifecycle.StateOf(b, now) == BookingState.Active && b.StartsAt <= windowEnd)
             .ToList();
 
         var sent = 0;

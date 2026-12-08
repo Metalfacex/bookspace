@@ -1,0 +1,49 @@
+@startuml activity-booking
+' აქტიურობის დიაგრამა — დაჯავშნის პროცესი ბიზნესის თვალით (ლექცია 7, პრაქტიკული 5)
+' რენდერი: plantuml -tsvg docs/diagrams/activity-booking.puml
+skinparam defaultFontName "DejaVu Sans"
+skinparam shadowing false
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #444444
+skinparam ActivityDiamondBackgroundColor #FFFFFF
+skinparam SwimlaneTitleFontStyle bold
+
+|სტუდენტი|
+start
+:ოთახის და დღის არჩევა;
+:თავისუფალი სლოტის არჩევა
+და „დაჯავშნა“;
+
+|BookSpace (სისტემა)|
+:თარიღის და საათის შემოწმება
+08:00–21:00, ≤ 14 დღე;
+if (სლოტი თავისუფალია?) then ([კი])
+  if (დღეს < 3 ჯავშანი?) then ([კი])
+    :ჯავშნის შენახვა
+    (Status = Active);
+    fork
+      |სტუდენტი|
+      :დადასტურების ნახვა
+      „ჩემს ჯავშნებში“;
+    fork again
+      |შეხსენების სერვისი|
+      :ჯავშანი შეხსენებების რიგში
+      (ყოველ 5 წთ);
+      :ელფოსტა 1 საათით ადრე
+      (ReminderSentAt);
+    end fork
+    |სტუდენტი|
+    :ჯავშნის გამოყენება
+    ან გაუქმება დაწყებამდე;
+  else ([არა])
+    |სტუდენტი|
+    :„ერთ დღეში მაქსიმუმ 3 ჯავშანი“
+    — სხვა დღის არჩევა;
+  endif
+else ([არა])
+  |სტუდენტი|
+  :„ეს დრო უკვე დაკავებულია“
+  — სხვა სლოტის არჩევა;
+endif
+stop
+@enduml

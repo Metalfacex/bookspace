@@ -33,6 +33,9 @@ Clean Architecture-ის ფენებთან შესაბამის�
 
 ## 2. კომპონენტების დიაგრამა
 
+> დომენის UML-მოდელები (კლასების, ობიექტის, Sequence, აქტიურობის, მდგომარეობის) — [docs/diagrams](diagrams/README.md).
+
+
 ```mermaid
 flowchart LR
     subgraph Client["კლიენტი"]
@@ -305,6 +308,17 @@ flowchart LR
 
 > Retry-ს და idempotency-ს ერთად სჭირდება ერთმანეთი: retry idempotency-ის გარეშე ქმნის დუბლიკატებს, idempotency retry-ის გარეშე — უბრალოდ შეცდომას აბრუნებს.
 
+### დანარჩენი პრობლემები და გადაწყვეტები (ლექცია 6)
+
+| პრობლემა | გადაწყვეტა | BookSpace-ში |
+|---|---|---|
+| ჯაჭვური ჩავარდნა | **Circuit Breaker** | ერთი ბაზა და ერთი გარე სერვისი (SMTP) — ჯერ არ გვჭირდება. რეალური SMTP-ის დამატებისას: Polly / `Microsoft.Extensions.Http.Resilience` (5 შეცდომის შემდეგ 30 წამით შეწყვეტა) |
+| ნაწილობრივი ჩავარდნა | **Graceful degradation** | SMTP გაითიშა → საიტი და დაჯავშნა მუშაობს, მხოლოდ შეხსენება აგვიანებს |
+| სინქრონული ჯაჭვი | **ასინქრონული რიგი** | შეხსენებების „რიგი“ ბაზაა: `ReminderSentAt IS NULL` ჩანაწერებს ფონური სერვისი ამუშავებს (outbox-ის მსგავსი). მასშტაბირებისას — Azure Service Bus / RabbitMQ |
+| საათები განსხვავდება | ერთი დროის წყარო | `IClock` (`Asia/Tbilisi`), ბიზნეს-ლოგიკა `DateTime.Now`-ს არ იძახებს; ჯავშნის ID-ს ბაზა ანიჭებს (IDENTITY) |
+
+**8 მცდარი დაშვება** (Deutsch / Gosling) და რას ვაკეთებთ: „ქსელი საიმედოა“ → retry + idempotency; „დაყოვნება ნულია“ → timeout 15 წმ, ერთ გვერდზე მინიმალური მოთხოვნები; „ქსელი უსაფრთხოა“ → HTTPS + HSTS, cookie `HttpOnly`/`SameSite=Strict`, ბაზასთან `Encrypt`; „ტოპოლოგია არ იცვლება“ → connection string კონფიგურაციაშია, არა კოდში.
+
 ### კრიტიკული ოპერაცია 2: შეხსენების გაგზავნა (US-10)
 
 **რა მოხდება გათიშვისას:**
@@ -395,3 +409,38 @@ flowchart LR
 | **საიდუმლოებები** | ლოკალურად — `dotnet user-secrets` (`UserSecretsId` `BookSpace.Web.csproj`-ში, ინახება პროფილში, არა რეპოზიტორიაში); სერვერზე — გარემოს ცვლადები (`ConnectionStrings__DefaultConnection`); Docker-ისთვის — `.env` (შაბლონი `.env.example`). ცარიელი connection string-ით აპლიკაცია მაშინვე ჩერდება გასაგები შეტყობინებით (fail fast) |
 | **.gitignore** | `dotnet new gitignore` (სტანდარტული .NET შაბლონი: `bin/`, `obj/`, `.vs/`, `*.user`, `.env`…) + პროექტის წესები (`appsettings.Local.json`, `*.db`, `TestResults/`) |
 | **Dependabot** | `.github/dependabot.yml`: NuGet — ყოველ ორშაბათს, Microsoft-ის პაკეტები ერთ PR-ში (`groups`), major ვერსია (.NET 9/10) — ხელით; GitHub Actions — თვეში ერთხელ. ყოველ PR-ზე CI ეშვება |
+
+## 12. Twelve-Factor App, სუფთა კოდი და მიწოდების ჯაჭვის უსაფრთხოება (ლექცია 6)
+
+### The Twelve-Factor App — ექვსი ფაქტორი
+
+| ფაქტორი | წესი | BookSpace |
+|---|---|---|
+| I. Codebase | ერთი აპლიკაცია — ერთი რეპოზიტორია | ერთი `BookSpace.sln`, ერთი GitHub რეპოზიტორია; deploy-ები განსხვავდება მხოლოდ კონფიგურაციით |
+| II. Dependencies | დამოკიდებულებები ცხადად | `PackageReference` `.csproj`-ში + `packages.lock.json` (ზუსტი ვერსიები და hash) |
+| III. Config | კონფიგურაცია გარემოში, არა კოდში | `IConfiguration`: `appsettings.json` (არასაიდუმლო) → user-secrets → გარემოს ცვლადები (`ConnectionStrings__DefaultConnection`) |
+| VI. Processes | stateless პროცესი | სესია cookie-შია, მონაცემები — SQL Server-ში; ნებისმიერ ინსტანციას შეუძლია მოთხოვნის დამუშავება (§8) |
+| X. Dev/prod parity | dev ≈ production | ლოკალურად (`docker-compose.yml`) და CI-ში ერთი და იგივე SQL Server 2022 იმიჯი |
+| XI. Logs | ლოგი — ნაკადი stdout-ში | `ILogger` → Console; ფაილში ჩაწერა აპლიკაციამ არ იცის |
+
+### სუფთა კოდი — ხუთი პრინციპი
+
+| პრინციპი | BookSpace-ში |
+|---|---|
+| გასაგები სახელები | `DailyLimitPolicy.CanBook`, `BookingLifecycle.StateOf`; C#-ის კონვენცია `.editorconfig`-ით მოწმდება CI-ში (PascalCase, `_camelCase` ველები, `I` ინტერფეისზე) |
+| მცირე მეთოდები | ერთი მეთოდი — ერთი საქმე: `SameRequestOrConflict` გამოყოფილია `BookAsync`-იდან |
+| DRY | წესები ერთ ადგილზეა (`BookingRules`, `DailyLimitPolicy`); MVC და API ერთსა და იმავე `BookingService`-ს იყენებს |
+| KISS | მოდულური მონოლითი, `EnsureCreated`, ქეში არ არის, სანამ არ დაგვჭირდება |
+| YAGNI | მიკროსერვისები, Redis, რიგი — მხოლოდ დიაგრამაზე „მასშტაბირებისას“ (§8), კოდში არა |
+
+### მიწოდების ჯაჭვის (supply chain) უსაფრთხოება
+
+| საფრთხე / ინსტრუმენტი | BookSpace |
+|---|---|
+| **SemVer** | `Version="8.0.x"` NuGet-ში ნიშნავს „მინიმუმ ეს ვერსია“, ყენდება უმცირესი შესაფერისი; .NET 8-ის MAJOR განახლება (9, 10) Dependabot-ში გამორთულია — ხელით, ცალკე PR-ით |
+| **Lock-ფაილი** | `packages.lock.json` Git-ში; CI-ში restore locked mode-შია (`Directory.Build.props`) |
+| **მოწყვლადობების სკანერი** | `NuGetAudit` (`Directory.Build.props`, ტრანზიტიულებიც) — restore-ისას გაფრთხილება; CI-ში ცალკე ნაბიჯი `dotnet list package --vulnerable --include-transitive` (შედეგი — Job Summary-ში) |
+| **ავტო-განახლება** | Dependabot (nuget + github-actions) → PR → CI (`dotnet test`) → merge მხოლოდ მწვანეზე |
+| **Typosquatting** | პაკეტების სია მცირეა და მხოლოდ ცნობილი გამომცემლებისაა (Microsoft, xUnit, Swashbuckle, Playwright); ახალი პაკეტი — მხოლოდ PR-ით და Review-ით |
+| **SBOM** | თემა 12-ში: `dotnet CycloneDX BookSpace.sln` |
+
