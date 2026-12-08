@@ -11,7 +11,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -41,7 +41,7 @@ jobs:
       BOOKSPACE_TEST_SQLSERVER: "Server=localhost,1433;User Id=sa;Password=BookSpace_Test_2026!;TrustServerCertificate=True;Encrypt=False"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -110,7 +110,7 @@ jobs:
       BOOKSPACE_E2E_URL: http://localhost:5180
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v4
         with:
